@@ -42,12 +42,15 @@ def afficher_images(chemins, prefixe_cle):
     for chemin in normaliser_images(chemins):
         if chemin and os.path.exists(chemin):
             st.image(chemin)
+            extension = os.path.splitext(chemin)[1].lower()
+            mime = "image/gif" if extension == ".gif" else "image/png"
+            libelle = "🎬 Télécharger l'animation" if extension == ".gif" else "📥 Télécharger la carte"
             with open(chemin, "rb") as f:
                 st.download_button(
-                    "📥 Télécharger la carte",
+                    libelle,
                     data=f,
                     file_name=os.path.basename(chemin),
-                    mime="image/png",
+                    mime=mime,
                     key=f"{prefixe_cle}_{chemin}",
                 )
 

@@ -1,16 +1,23 @@
-# agent/tracer_carte.py
+# agents/dust_agent/tracer_carte.py
 
 import os
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.path as mpath
+import matplotlib.ticker as mticker
 from matplotlib.patches import PathPatch
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
 from scipy.interpolate import griddata
 
+from agents.base.config import logger
 
-def _chemin_depuis_geometrie(geometrie):
+COULEUR_TERRE = "#eef0e5"
+COULEUR_MER = "#b8d4e3"
+
+
+def _chemin_depuis_geometrie(geometrie, tolerance=0.01):
+    geometrie = geometrie.simplify(tolerance, preserve_topology=True)
     if geometrie.geom_type == "Polygon":
         polygones = [geometrie]
     else:
@@ -24,70 +31,76 @@ def _chemin_depuis_geometrie(geometrie):
     return mpath.Path.make_compound_path(*chemins)
 
 
-def tracer_carte(data, titre, fichier_sortie, gdf=None):
-    if not isinstance(data, dict) or "lat" not in data or "lon" not in data or "valeurs" not in data:
+def _appliquer_clip_shapefile(mesh, ax, gdf):
+    geometrie_unifiee = gdf.union_all()
+    logger.debug("tracer_carte - construction du chemin de découpe, geom_type=%s", geometrie_unifiee.geom_type)
+    chemin = _chemin_depuis_geometrie(geometrie_unifiee)
+    logger.debug("tracer_carte - chemin de découpe construit avec succès")
+    transform = ccrs.PlateCarree()._as_mpl_transform(ax)
+    patch = PathPatch(chemin, transform=transform, facecolor="none", edgecolor="none")
+    ax.add_patch(patch)
+    mesh.set_clip_path(patch)
+
+
+def _combler_trous(lat, lon, valeurs):
+    valides = ~np.isnan(valeurs)
+    if valides.all() or not valides.any():
+        return valeurs
+    points_valides = np.column_stack((lon[valides], lat[valides]))
+    valeurs_valides = valeurs[valides]
+    comblees = griddata(points_valides, valeurs_valides, (lon, lat), method="nearest")
+    return comblees
+
+
+def tracer_carte(resultat, titre, fichier_sortie, gdf=None):
+    try:
+        lat = np.array(resultat["lat"])
+        lon = np.array(resultat["lon"])
+        valeurs = np.array(resultat["valeurs"]) * 1e9
+
+        if gdf is not None:
+            valeurs = _combler_trous(lat, lon, valeurs)
+
+        fig = plt.figure(figsize=(8, 6), facecolor="white")
+        ax = plt.axes(projection=ccrs.PlateCarree())
+
+        marge = 0.5
+        ax.set_extent([lon.min() - marge, lon.max() + marge, lat.min() - marge, lat.max() + marge],
+                      crs=ccrs.PlateCarree())
+
+        ax.add_feature(cfeature.OCEAN.with_scale("50m"), facecolor=COULEUR_MER, zorder=0)
+        ax.add_feature(cfeature.LAND.with_scale("50m"), facecolor=COULEUR_TERRE, zorder=0)
+        ax.add_feature(cfeature.LAKES.with_scale("50m"), facecolor=COULEUR_MER, zorder=0)
+
+        cmap = plt.cm.YlOrRd.copy()
+        cmap.set_bad(alpha=0)
+
+        valeurs_masquees = np.ma.masked_invalid(valeurs)
+
+        mesh = ax.pcolormesh(lon, lat, valeurs_masquees, transform=ccrs.PlateCarree(),
+                              cmap=cmap, shading="gouraud", zorder=2)
+
+        if gdf is not None:
+            _appliquer_clip_shapefile(mesh, ax, gdf)
+
+        ax.add_feature(cfeature.COASTLINE.with_scale("50m"), linewidth=0.6, edgecolor="#555555", zorder=3)
+        ax.add_feature(cfeature.BORDERS.with_scale("50m"), linewidth=0.4, edgecolor="#777777", alpha=0.7, zorder=3)
+
+        if gdf is not None:
+            ax.add_geometries(gdf.geometry, crs=ccrs.PlateCarree(),
+                               facecolor="none", edgecolor="black", linewidth=1.6, zorder=4)
+
+        cbar = plt.colorbar(mesh, ax=ax, orientation="horizontal", pad=0.05, shrink=0.55, aspect=28)
+        cbar.ax.tick_params(labelsize=8)
+        cbar.locator = mticker.MaxNLocator(nbins=5)
+        cbar.update_ticks()
+        cbar.set_label("Dépôt de poussière (x1e-9 kg m⁻² s⁻¹)", fontsize=8)
+
+        ax.set_title(titre, fontsize=12, fontweight="bold")
+
+        plt.savefig(fichier_sortie, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+        return fichier_sortie
+    except Exception as e:
+        logger.error("Erreur tracer_carte: %s", e, exc_info=True)
         return None
-
-    os.makedirs(os.path.dirname(fichier_sortie), exist_ok=True)
-
-    lat = np.array(data["lat"])
-    lon = np.array(data["lon"])
-    valeurs = np.array(data["valeurs"]) * 1e9
-
-    if lat.size == 0 or np.all(np.isnan(valeurs)):
-        return None
-
-    fig = plt.figure(figsize=(10, 8), facecolor="white")
-    ax = plt.axes(projection=ccrs.PlateCarree())
-
-    marge = 0.5
-    ax.set_extent([lon.min() - marge, lon.max() + marge, lat.min() - marge, lat.max() + marge],
-                  crs=ccrs.PlateCarree())
-
-    if gdf is not None:
-        points = np.column_stack([lon.ravel(), lat.ravel()])
-        vals = valeurs.ravel()
-        valides = ~np.isnan(vals)
-
-        lon_fin = np.linspace(lon.min(), lon.max(), 400)
-        lat_fin = np.linspace(lat.min(), lat.max(), 400)
-        lon_grille, lat_grille = np.meshgrid(lon_fin, lat_fin)
-
-        valeurs_fines = griddata(
-            points[valides], vals[valides],
-            (lon_grille, lat_grille),
-            method="linear",
-        )
-
-        mesh = ax.pcolormesh(lon_grille, lat_grille, valeurs_fines, transform=ccrs.PlateCarree(),
-                              cmap="YlOrRd", shading="gouraud")
-
-        geometrie_unifiee = gdf.union_all()
-        chemin_clip = _chemin_depuis_geometrie(geometrie_unifiee)
-        patch_clip = PathPatch(chemin_clip, transform=ax.transData, facecolor="none", edgecolor="none")
-        ax.add_patch(patch_clip)
-        mesh.set_clip_path(patch_clip)
-
-        gdf.boundary.plot(ax=ax, transform=ccrs.PlateCarree(), edgecolor="#000000", linewidth=1.6, zorder=5)
-    else:
-        mesh = ax.pcolormesh(lon, lat, valeurs, transform=ccrs.PlateCarree(),
-                              cmap="YlOrRd", shading="gouraud")
-
-    ax.add_feature(cfeature.OCEAN.with_scale("50m"), facecolor="#dbe9f4", zorder=0)
-    ax.add_feature(cfeature.LAND.with_scale("50m"), facecolor="#f2f0eb", zorder=0)
-    ax.add_feature(cfeature.COASTLINE.with_scale("50m"), linewidth=0.8, edgecolor="black")
-    ax.add_feature(cfeature.BORDERS.with_scale("50m"), linestyle="-", linewidth=0.5, edgecolor="black", alpha=0.6)
-
-    gl = ax.gridlines(draw_labels=True, linewidth=0.4, color="gray", alpha=0.3, linestyle="--")
-    gl.top_labels = False
-    gl.right_labels = False
-
-    cbar = plt.colorbar(mesh, ax=ax, orientation="horizontal", pad=0.06, shrink=0.8, aspect=35)
-    cbar.set_label("Flux moyen (×10⁻⁹ kg m⁻² s⁻¹)", fontsize=10)
-
-    ax.set_title(titre, fontsize=13, fontweight="bold", pad=12)
-
-    plt.tight_layout()
-    plt.savefig(fichier_sortie, dpi=200, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    return fichier_sortie

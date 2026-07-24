@@ -3,7 +3,7 @@
 import numpy as np
 import xarray as xr
 
-ds_zarr = xr.open_zarr("/mnt/e/Agentic_sno_moose/store_data/totaldust_monthly.zarr")
+ds_zarr = xr.open_zarr("data/totaldust_monthly.zarr")
 lat2d = ds_zarr["lat"].values
 lon2d = ds_zarr["lon"].values
 

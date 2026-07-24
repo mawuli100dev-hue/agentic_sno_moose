@@ -4,7 +4,7 @@ import xarray as xr
 import pandas as pd
 
 ds_source = xr.open_dataset("core/data_engineering/data/totaldust.nc", chunks={"time": 366})
-ds_zarr = xr.open_zarr("/mnt/e/Agentic_sno_moose/store_data/totaldust_monthly.zarr")
+ds_zarr = xr.open_zarr("data/totaldust_monthly.zarr")
 
 def verifier_mois(annee, mois):
     periode = f"{annee}-{mois:02d}"

@@ -3,9 +3,13 @@
 import os
 import zipfile
 import tempfile
+import time
 import numpy as np
 import geopandas as gpd
 from shapely.geometry import Point
+from shapely.prepared import prep
+
+from agents.base.config import logger
 
 
 def charger_shapefile(fichier_uploade, temp_dir):
@@ -39,19 +43,34 @@ def charger_shapefile(fichier_uploade, temp_dir):
     return gdf
 
 
-def appliquer_masque_shapefile(data, gdf):
+def calculer_masque_grille(lat, lon, gdf):
+    t0 = time.time()
+    geometrie_unifiee = gdf.union_all()
+    geometrie_simplifiee = geometrie_unifiee.simplify(0.01, preserve_topology=True)
+    geometrie_preparee = prep(geometrie_simplifiee)
+
+    lat_flat = lat.ravel()
+    lon_flat = lon.ravel()
+    logger.debug("calculer_masque_grille - nombre de points à tester: %d", len(lat_flat))
+
+    masque_plat = np.array([
+        geometrie_preparee.contains(Point(x, y)) for x, y in zip(lon_flat, lat_flat)
+    ])
+
+    logger.debug(
+        "calculer_masque_grille - terminé en %.2f secondes, points dans la zone: %d",
+        time.time() - t0, masque_plat.sum(),
+    )
+
+    return masque_plat.reshape(lat.shape)
+
+
+def appliquer_masque_shapefile(data, gdf, masque_precalcule=None):
     lat = np.array(data["lat"])
     lon = np.array(data["lon"])
     valeurs = np.array(data["valeurs"])
 
-    geometrie_unifiee = gdf.union_all()
-
-    points = gpd.GeoSeries(
-        [Point(x, y) for x, y in zip(lon.ravel(), lat.ravel())],
-        crs="EPSG:4326",
-    )
-    masque_plat = points.within(geometrie_unifiee).to_numpy()
-    masque = masque_plat.reshape(lat.shape)
+    masque = masque_precalcule if masque_precalcule is not None else calculer_masque_grille(lat, lon, gdf)
 
     valeurs_masquees = np.where(masque, valeurs, np.nan)
 

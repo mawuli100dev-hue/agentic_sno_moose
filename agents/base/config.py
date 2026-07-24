@@ -8,8 +8,9 @@ from openai import OpenAI
 
 load_dotenv()
 
-logging.basicConfig(level=logging.ERROR)
+logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger("agents")
+logger.setLevel(logging.DEBUG)
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEMP_DIR = os.path.join(ROOT_DIR, "temp")

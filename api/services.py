@@ -8,7 +8,7 @@ import threading
 from datetime import datetime
 
 
-ZARR_PATH = "/mnt/e/Agentic_sno_moose/store_data/totaldust_monthly.zarr"
+ZARR_PATH = "data/totaldust_monthly.zarr"
 
 SAISONS_VALIDES = {"DJF", "MAM", "JJA", "SON"}
 
@@ -319,3 +319,28 @@ def run_custom_threshold(job_id, lat_min, lat_max, lon_min, lon_max, date_debut,
 
     except Exception as e:
         update_job(job_id, status="failed", error=str(e))
+
+
+def get_region_map_serie(ds, lat2d, lon2d, lat_min, lat_max, lon_min, lon_max, date_debut, date_fin, pas="mois", variable="totaldust_mean"):
+    y_slice, x_slice = bbox_to_indices(lat2d, lon2d, lat_min, lat_max, lon_min, lon_max)
+    sous_ensemble = ds[variable].isel(y=y_slice, x=x_slice).sel(time=slice(date_debut, date_fin))
+
+    if pas == "annee":
+        moyennes = sous_ensemble.resample(time="1YS").mean(dim="time").compute()
+        labels = [str(t.year) for t in moyennes.time.values.astype("datetime64[Y]").astype(object)]
+    else:
+        moyennes = sous_ensemble.resample(time="1MS").mean(dim="time").compute()
+        labels = [t.strftime("%Y-%m") for t in moyennes.time.to_index()]
+
+    lat_zone = lat2d[y_slice, x_slice].tolist()
+    lon_zone = lon2d[y_slice, x_slice].tolist()
+
+    frames = []
+    for i, label in enumerate(labels):
+        frames.append({
+            "label": label,
+            "lat": lat_zone,
+            "lon": lon_zone,
+            "valeurs": moyennes.isel(time=i).values.tolist(),
+        })
+    return {"frames": frames}

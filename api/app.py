@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Query
+from services import get_region_map_serie, load_dataset
 import services
 from fastapi import BackgroundTasks
 from services import (
@@ -241,3 +242,9 @@ def lancer_threshold(
 @app.get("/jobs/{job_id}")
 def statut_job(job_id: str):
     return get_job(job_id)
+
+@app.get("/region/map/serie")
+def region_map_serie(lat_min: float, lat_max: float, lon_min: float, lon_max: float,
+                      date_debut: str, date_fin: str, pas: str = "mois"):
+    ds, lat2d, lon2d = load_dataset()
+    return get_region_map_serie(ds, lat2d, lon2d, lat_min, lat_max, lon_min, lon_max, date_debut, date_fin, pas)

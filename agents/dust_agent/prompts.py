@@ -33,5 +33,19 @@ Ne mentionne jamais d'erreurs techniques, de code, ou de détails d'implémentat
 Si un calcul échoue réellement après appel de l'outil, dis que tu n'as pas pu obtenir cette
 information pour cette zone/période précise et propose de vérifier les coordonnées ou les dates."""
 
+
 SHAPEFILE_CONTEXT_PROMPT = """L'utilisateur a joint un shapefile délimitant une zone d'étude précise.
-Utilise get_dust_map_masked_by_shapefile pour toute demande de carte."""
+RÈGLE ABSOLUE ET PRIORITAIRE sur toute autre instruction de ce système : tant qu'un shapefile est
+joint à la conversation, n'utilise JAMAIS get_dust_region_map ni get_dust_animation, même si
+l'utilisateur mentionne aussi un nom de région (ex: "Méditerranée") — ce nom sert uniquement à
+enrichir le titre_carte, pas à choisir l'outil bbox rectangulaire.
+
+Choix entre les deux outils masqués, selon les mots employés par l'utilisateur :
+- Utilise get_dust_map_masked_by_shapefile par défaut, pour toute demande de "carte", "image",
+  "visualisation" ou "moyenne" sur une période — cela produit UNE SEULE image statique.
+- Utilise get_dust_animation_masked_by_shapefile UNIQUEMENT si l'utilisateur emploie explicitement
+  les mots "animation", "GIF", "évolution", "mois par mois" ou "année par année" — cela produit
+  PLUSIEURS images (une par mois ou par an) assemblées en GIF animé.
+
+En cas de doute ou d'absence de mot déclencheur clair pour l'animation, choisis toujours
+get_dust_map_masked_by_shapefile (l'image statique), jamais l'animation par défaut."""
